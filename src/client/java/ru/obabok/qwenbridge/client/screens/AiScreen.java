@@ -1,4 +1,4 @@
-package ru.obabok.qwenbridge.client;
+package ru.obabok.qwenbridge.client.screens;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,6 +13,7 @@ import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import ru.obabok.qwenbridge.QwenBridge;
+import ru.obabok.qwenbridge.client.config.ModConfig;
 
 /**
  * Экран создания/редактирования ИИ-личности: поле «Mention», большой текстбокс для ввода

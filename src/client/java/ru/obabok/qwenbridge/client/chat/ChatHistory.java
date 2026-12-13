@@ -1,4 +1,4 @@
-package ru.obabok.qwenbridge.client;
+package ru.obabok.qwenbridge.client.chat;
 
 import java.util.ArrayDeque;
 import java.util.Deque;

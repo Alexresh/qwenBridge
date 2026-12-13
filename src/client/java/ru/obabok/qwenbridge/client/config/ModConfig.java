@@ -1,4 +1,4 @@
-package ru.obabok.qwenbridge.client;
+package ru.obabok.qwenbridge.client.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;

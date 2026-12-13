@@ -1,4 +1,4 @@
-package ru.obabok.qwenbridge.client;
+package ru.obabok.qwenbridge.client.screens;
 
 import java.util.List;
 
@@ -6,6 +6,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import ru.obabok.qwenbridge.client.chat.ChatHistory;
 
 /**
  * Экран истории чата: показывает все сообщения, которые модель видит как контекст,
