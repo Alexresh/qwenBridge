@@ -16,6 +16,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import ru.obabok.qwenbridge.QwenBridge;
 import ru.obabok.qwenbridge.client.QwenBridgeClient;
 import ru.obabok.qwenbridge.client.chat.ChatHistory;
@@ -31,6 +32,9 @@ import ru.obabok.qwenbridge.client.config.ModConfig;
 public class AiResponder {
 	/** Ограничение на длину сообщения в чате Minecraft (символов). */
 	private static final int CHAT_LIMIT = 256;
+
+	/** Сколько символов тела ошибки сервера показывать в чат. */
+	private static final int ERROR_LIMIT = 300;
 
 	private static final Gson GSON = new Gson();
 
@@ -64,6 +68,13 @@ public class AiResponder {
 			worker.start();
 			return;
 		}
+
+		String problem = configProblem();
+		if (problem != null) {
+			sendError(problem); // не задан apiUrl/model/apiKey — объясняем игроку, а не падаем с исключением
+			return;
+		}
+
 		// Системный промпт читаем с диска при каждом ответе: правки файлов в
 		// ai_models/ должны попадать в запрос без перезапуска игры. Если файла
 		// нет — запрос уходит без системного промпта (небольшая защита).
@@ -77,16 +88,76 @@ public class AiResponder {
 
 		// Чтение стримингового ответа блокирует поток, поэтому выносим его в отдельный поток.
 		Thread worker = new Thread(() -> {
-			try (InputStream body = http.send(request, HttpResponse.BodyHandlers.ofInputStream()).body()) {
-				streamReply(body, marker);
+			try {
+				sendResponse(marker, http.send(request, HttpResponse.BodyHandlers.ofInputStream()));
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 			} catch (IOException | RuntimeException e) {
 				QwenBridge.LOGGER.warn("Не удалось получить ответ от {}", config.apiUrl, e);
+				sendError("Не удалось получить ответ от " + config.apiUrl);
 			}
 		}, "QwenBridge-HTTP");
 		worker.setDaemon(true);
 		worker.start();
+	}
+
+	/**
+	 * Проверка конфига перед отправкой запроса: {@code apiUrl} должен быть задан и
+	 * содержать адрес вида {@code http://…} (иначе {@link HttpRequest#newBuilder} кинется
+	 * «URI with undefined scheme» и кикнет игрока), {@code model} и {@code apiKey} —
+	 * заполнены. Возвращает текст причины, почему запрос не отправлен (уходит игроку
+	 * через {@link #sendError(String)}), либо {@code null}, если всё задан.
+	 */
+	private String configProblem() {
+		StringBuilder problems = new StringBuilder();
+		if (isBlank(config.apiUrl)) {
+			problems.append("apiUrl не задан");
+		} else if (!hasHttpScheme(config.apiUrl)) {
+			problems.append("apiUrl неверный — нужен полный адрес вида http://localhost:8080");
+		}
+		if (isBlank(config.model)) {
+			problems.append(problems.isEmpty() ? "" : "; ").append("model не задана");
+		}
+		if (isBlank(config.apiKey)) {
+			problems.append(problems.isEmpty() ? "" : "; ").append("apiKey не задан");
+		}
+		if (problems.length() == 0) {
+			return null;
+		}
+		return "Запрос не отправлен — " + problems
+				+ ". Проверь config/qwenbridge/qwenbridge.json";
+	}
+
+	private static boolean isBlank(String s) {
+		return s == null || s.isBlank();
+	}
+
+	/** У адреса есть схема {@code http://} или {@code https://}? Иначе {@link URI#create(String)} кинет исключение на мусорном тексте. */
+	private static boolean hasHttpScheme(String url) {
+		try {
+			String scheme = URI.create(url).getScheme();
+			return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+		} catch (IllegalArgumentException e) {
+			return false; // строка не разобралась в URI — адрес неверный
+		}
+	}
+
+	/**
+	 * Отвечает на запрос: при {@code 200} стримит тело в чат, иначе пишет причину ошибки
+	 * сервера (например, «модель не найдена» или «неверный API-ключ») игроку вместо ответа.
+	 */
+	private void sendResponse(String marker, HttpResponse<InputStream> response) throws IOException {
+		if (response.statusCode() != 200) {
+			String error = new String(response.body().readAllBytes(), StandardCharsets.UTF_8).trim();
+			if (error.length() > ERROR_LIMIT) {
+				error = error.substring(0, ERROR_LIMIT); // обрываем длинный ответ ошибки, чтобы не засыпать чат
+			}
+			sendError("Сервер ответил ошибкой (" + response.statusCode() + "): " + error);
+			return;
+		}
+		try (InputStream body = response.body()) {
+			streamReply(body, marker);
+		}
 	}
 
 	/**
@@ -95,6 +166,12 @@ public class AiResponder {
 	 * Текст сообщения-триггера игнорируется: модель кратко описывает всех персонажей.
 	 */
 	private void respondAll() {
+		String problem = configProblem();
+		if (problem != null) {
+			sendError(problem); // не задан apiUrl/model/apiKey — объясняем игроку, а не падаем с исключением
+			return;
+		}
+
 		String summary = ModConfig.readSummarize();
 		HttpRequest request = HttpRequest.newBuilder(endpoint())
 				.header("Authorization", "Bearer " + config.apiKey)
@@ -104,12 +181,13 @@ public class AiResponder {
 
 		// Чтение стримингового ответа блокирует поток, поэтому выносим его в отдельный поток.
 		Thread worker = new Thread(() -> {
-			try (InputStream body = http.send(request, HttpResponse.BodyHandlers.ofInputStream()).body()) {
-				streamReply(body, config.all);
+			try {
+				sendResponse(config.all, http.send(request, HttpResponse.BodyHandlers.ofInputStream()));
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 			} catch (IOException | RuntimeException e) {
 				QwenBridge.LOGGER.warn("Не удалось получить ответ от {}", config.apiUrl, e);
+				sendError("Не удалось получить ответ от " + config.apiUrl);
 			}
 		}, "QwenBridge-HTTP");
 		worker.setDaemon(true);
@@ -257,6 +335,23 @@ public class AiResponder {
 		while (sent < reply.length()) {
 			sendChat(reply.substring(sent, Math.min(sent + CHAT_LIMIT, reply.length())));
 			sent += CHAT_LIMIT;
+		}
+	}
+
+	/**
+	 * Выводит сообщение об ошибке только этому игроку (не через сервер, как {@link #sendChat(String)},
+	 * чтобы не светить данные подключения остальным): текст очищается {@link ChatText#sanitize} —
+	 * маркеры вырезаются, чтобы системное сообщение не зациклило обработку чата, — делится на
+	 * куски по {@value #CHAT_LIMIT} символов и отправляется через {@code player.sendSystemMessage(...)}.
+	 */
+	private void sendError(String text) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.player == null) {
+			return;
+		}
+		String clean = ChatText.sanitize(config, text);
+		for (int i = 0; i < clean.length(); i += CHAT_LIMIT) {
+			client.player.sendSystemMessage(Component.literal(clean.substring(i, Math.min(i + CHAT_LIMIT, clean.length()))));
 		}
 	}
 
