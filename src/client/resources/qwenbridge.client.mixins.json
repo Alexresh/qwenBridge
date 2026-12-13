@@ -1,0 +1,14 @@
+{
+	"required": true,
+	"package": "ru.obabok.qwenbridge.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"MinecraftMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}
