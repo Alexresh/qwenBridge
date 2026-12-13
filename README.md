@@ -1,18 +1,23 @@
 # QwenBridge
 
-Клиентский мод для Minecraft 26.3 (Fabric), подключающий ИИ-личностей к игровому чату. Серверная сторона не требуется — всё живёт на клиенте.
+**English** | [Русский](README.rus.md)
 
-## Что делает
+> [!WARNING]
+> This mod is fully vibe-coded: all code and documentation were written by an AI model, not a human.
 
-- Держит в памяти последние **n** сообщений чата (настраивается в конфиге); у каждого мира свой контекст.
-- Если сообщение содержит маркер обращения (`@qwen` и другие, настраиваются), мод отправляет запрос модели llama.cpp (OpenAI-совместимый API) и стримит ответ в чат.
-- Маркер «спросить всех» (`@all`) — один запрос, в котором участвуют все ИИ-личности; ответ кратко описывает каждого персонажа.
-- Системные промпты личностей хранятся в `config/qwenbridge/ai_models/<имя>.md` и читаются на лету — правки файлов попадают в запрос без перезапуска игры.
-- Размышления модели (reasoning) выводятся отдельным оверлеем, в чат попадает только финальный ответ.
+A client-side mod for Minecraft 26.3 (Fabric) that plugs AI personalities into the in-game chat. No server side required — everything lives on the client.
 
-## Настройка
+## What it does
 
-После первого запуска появляется папка `config/qwenbridge/` с файлом `qwenbridge.json`:
+- Keeps the last **n** chat messages in memory (configurable); each world has its own context.
+- If a message contains a mention marker (`@qwen` and others, configurable), the mod sends a request to the llama.cpp model (OpenAI-compatible API) and streams the answer into the chat.
+- The "ask everyone" marker (`@all`) — one request in which all AI personalities take part; the reply briefly describes each character.
+- Personality system prompts live in `config/qwenbridge/ai_models/<name>.md` and are read on the fly — file edits reach requests without restarting the game.
+- Model reasoning is shown as a separate overlay; only the final answer goes into the chat.
+
+## Configuration
+
+After the first launch, a `config/qwenbridge/` folder appears with the file `qwenbridge.json`:
 
 ```json
 {
@@ -30,24 +35,24 @@
 }
 ```
 
-Заполни `apiUrl` (адрес llama.cpp-сервера), `apiKey` и `model` — без них запросы к модели не пойдут. Промпт для каждой личности положи в `ai_models/<имя>.md`, а промпт суммаризатора — в `ai_models/summarize.md`.
+Fill in `apiUrl` (the llama.cpp server address), `apiKey`, and `model` — without them no requests to the model will be sent. Put each personality's prompt in `ai_models/<name>.md`, and the summarizer prompt in `ai_models/summarize.md`.
 
-## Команды
+## Commands
 
-- `/qwenbridge reload` — перечитать конфиг и папку `ai_models/`;
-- `/qwenbridge history` / `history clear` — посмотреть или очистить историю чата;
-- `/qwenbridge ai add` / `ai edit <mention>` — создать или отредактировать ИИ-личность (имя + системный промпт);
-- `/qwenbridge ai delete <mention>` — удалить личность из конфига.
+- `/qwenbridge reload` — re-read the config and the `ai_models/` folder;
+- `/qwenbridge history` / `history clear` — view or clear the chat history;
+- `/qwenbridge ai add` / `ai edit <mention>` — create or edit an AI personality (name + system prompt);
+- `/qwenbridge ai delete <mention>` — remove a personality from the config.
 
-## Сборка и запуск
+## Build & run
 
 ```bash
-./gradlew build       # сборка jar
-./gradlew runClient   # запуск клиента с модом (игровая директория — в run/)
+./gradlew build       # build the jar
+./gradlew runClient   # run the client with the mod (game directory is in run/)
 ```
 
-Подробное описание мода — в [guide.md](guide.md).
+A detailed description of the mod lives in [guide.md](guide.md); see also its [Russian version](guide.rus.md).
 
-## Лицензия
+## License
 
-См. [LICENSE](LICENSE).
+See [LICENSE](LICENSE).
