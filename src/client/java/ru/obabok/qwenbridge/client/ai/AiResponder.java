@@ -4,6 +4,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -41,6 +42,13 @@ public class AiResponder {
 
 	/** Сколько ждать получения ответа от сервера ({@code timeout} запроса). Без него — тот же «вечный» случай: сервер принял соединение, но молчит. */
 	private static final Duration RESPONSE_TIMEOUT = Duration.ofSeconds(60);
+
+	/**
+	 * Текст ошибки соединения для чата ({@link ConnectException} — сервер выключен или сеть отвалилась): вместо общего «не удалось получить ответ» говорим игроку прямо, что соединиться не удалось. Стек-трейс в лог больше не пишем — этот случай и так виден по сообщению в чате.
+	 */
+	private static String connectProblem(String apiUrl) {
+		return "Не удалось соединиться с " + apiUrl + " — сервер llama.cpp выключен или адрес неверный";
+	}
 
 	private static final Gson GSON = new Gson();
 
@@ -103,8 +111,9 @@ public class AiResponder {
 				sendResponse(marker, http.send(request, HttpResponse.BodyHandlers.ofInputStream()));
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
-			} catch (IOException | RuntimeException e) {
-				QwenBridgeClient.LOGGER.warn("Не удалось получить ответ от {}", config.apiUrl, e);
+			} catch (ConnectException e) { // сервер выключен или адрес неверный — объясняем игроку прямо, а не общим «не удалось получить ответ»
+				sendError(connectProblem(config.apiUrl));
+			} catch (IOException | RuntimeException e) { // остальное игрок видит в чате; в лог дублировать не нужно
 				sendError("Не удалось получить ответ от " + config.apiUrl);
 			}
 		}, "QwenBridge-HTTP");
@@ -197,8 +206,9 @@ public class AiResponder {
 				sendResponse(config.all, http.send(request, HttpResponse.BodyHandlers.ofInputStream()));
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
-			} catch (IOException | RuntimeException e) {
-				QwenBridgeClient.LOGGER.warn("Не удалось получить ответ от {}", config.apiUrl, e);
+			} catch (ConnectException e) { // сервер выключен или адрес неверный — объясняем игроку прямо, а не общим «не удалось получить ответ»
+				sendError(connectProblem(config.apiUrl));
+			} catch (IOException | RuntimeException e) { // остальное игрок видит в чате; в лог дублировать не нужно
 				sendError("Не удалось получить ответ от " + config.apiUrl);
 			}
 		}, "QwenBridge-HTTP");
