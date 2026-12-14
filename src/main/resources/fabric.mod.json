@@ -3,13 +3,13 @@
 	"id": "qwenbridge",
 	"version": "${version}",
 	"name": "QwenBridge",
-	"description": "This is an example description! Tell everyone what your mod is about!",
+	"description": "A client-side mod that plugs AI personalities into the in-game chat via an OpenAI-compatible API (llama.cpp). No server side required — everything lives on the client.",
 	"authors": [
-		"Me!"
+		"Alexresh"
 	],
 	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
+		"discord": "_obabok",
+		"sources": "https://github.com/Alexresh/qwenBridge"
 	},
 	"license": "CC0-1.0",
 	"icon": "assets/qwenbridge/icon.png",
