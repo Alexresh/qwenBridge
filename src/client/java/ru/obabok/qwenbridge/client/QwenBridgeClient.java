@@ -1,5 +1,7 @@
 package ru.obabok.qwenbridge.client;
 
+import java.util.concurrent.ConcurrentLinkedQueue;
+
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
@@ -46,12 +48,22 @@ public class QwenBridgeClient implements ClientModInitializer {
 	 */
 	private Screen pendingScreen;
 
+	/**
+	 * Очередь задач для главного потока игры: фоновые потоки ({@code QwenBridge-HTTP}) пишут сюда вывод в чат, а {@code END_CLIENT_TICK} выполняет их на главном потоке — прямой вызов {@code sendSystemMessage()} из фонового потока кидает «Rendersystem called from wrong thread» при bake глифа шрифта ({@code RenderSystem.assertOnRenderThread}).
+	 */
+	private final ConcurrentLinkedQueue<Runnable> pendingChat = new ConcurrentLinkedQueue<>();
+
+	/** Ставит задачу на выполнение в главном потоке игры: задачи выполнятся на ближайшем {@code END_CLIENT_TICK} (см. {@link #pendingChat}). */
+	public void queueChat(Runnable task) {
+		pendingChat.add(task);
+	}
+
 	@Override
 	public void onInitializeClient() {
 		config = ModConfig.load();
 		history.setLimit(config.historySize);
 		overlay = new ReasoningOverlay(config);
-		responder = new AiResponder(config, history, overlay);
+		responder = new AiResponder(this, config, history, overlay);
 
 		// Сброс истории при входе в мир: на сервере и в одиночной игре — свой контекст.
 		ClientPlayConnectionEvents.JOIN.register((listener, sender, client) -> history.clear());
@@ -63,6 +75,10 @@ public class QwenBridgeClient implements ClientModInitializer {
 				Screen screen = pendingScreen;
 				pendingScreen = null;
 				client.setScreenAndShow(screen);
+			}
+			Runnable task; // вывод в чат из фоновых потоков — на главном (см. #queueChat)
+			while ((task = pendingChat.poll()) != null) {
+				task.run();
 			}
 		});
 

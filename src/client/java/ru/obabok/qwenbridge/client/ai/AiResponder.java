@@ -44,6 +44,7 @@ public class AiResponder {
 
 	private static final Gson GSON = new Gson();
 
+	private final QwenBridgeClient client;
 	private ModConfig config;
 	private final ChatHistory history;
 	private final ReasoningOverlay overlay;
@@ -51,7 +52,8 @@ public class AiResponder {
 			.connectTimeout(CONNECT_TIMEOUT)
 			.build();
 
-	public AiResponder(ModConfig config, ChatHistory history, ReasoningOverlay overlay) {
+	public AiResponder(QwenBridgeClient client, ModConfig config, ChatHistory history, ReasoningOverlay overlay) {
+		this.client = client;
 		this.config = config;
 		this.history = history;
 		this.overlay = overlay;
@@ -355,27 +357,31 @@ public class AiResponder {
 	 * куски по {@value #CHAT_LIMIT} символов и отправляется через {@code player.sendSystemMessage(...)}.
 	 */
 	private void sendError(String text) {
-		Minecraft client = Minecraft.getInstance();
-		if (client.player == null) {
-			return;
-		}
-		String clean = ChatText.sanitize(config, text);
-		for (int i = 0; i < clean.length(); i += CHAT_LIMIT) {
-			client.player.sendSystemMessage(Component.literal(clean.substring(i, Math.min(i + CHAT_LIMIT, clean.length()))));
-		}
+		client.queueChat(() -> { // вывод в чат — на главном потоке игры (см. QwenBridgeClient#queueChat)
+			Minecraft mc = Minecraft.getInstance();
+			if (mc.player == null) {
+				return;
+			}
+			String clean = ChatText.sanitize(config, text);
+			for (int i = 0; i < clean.length(); i += CHAT_LIMIT) {
+				mc.player.sendSystemMessage(Component.literal(clean.substring(i, Math.min(i + CHAT_LIMIT, clean.length()))));
+			}
+		});
 	}
 
 	private void sendChat(String text) {
-		Minecraft client = Minecraft.getInstance();
-		if (client.getConnection() == null) {
-			return;
-		}
-		String clean = ChatText.sanitize(config, text);
-		// Пакет serverbound/minecraft:chat держит не более CHAT_LIMIT символов в строке
-		// (Utf8String, max 256): длинный текст рвём на сообщения, иначе Netty бросает
-		// EncoderException «String too big» и кикнет клиента.
-		for (int i = 0; i < clean.length(); i += CHAT_LIMIT) {
-			client.getConnection().sendChat(clean.substring(i, Math.min(i + CHAT_LIMIT, clean.length())));
-		}
+		client.queueChat(() -> { // вывод в чат — на главном потоке игры (см. QwenBridgeClient#queueChat)
+			Minecraft mc = Minecraft.getInstance();
+			if (mc.getConnection() == null) {
+				return;
+			}
+			String clean = ChatText.sanitize(config, text);
+			// Пакет serverbound/minecraft:chat держит не более CHAT_LIMIT символов в строке
+			// (Utf8String, max 256): длинный текст рвём на сообщения, иначе Netty бросает
+			// EncoderException «String too big» и кикнет клиента.
+			for (int i = 0; i < clean.length(); i += CHAT_LIMIT) {
+				mc.getConnection().sendChat(clean.substring(i, Math.min(i + CHAT_LIMIT, clean.length())));
+			}
+		});
 	}
 }
