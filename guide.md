@@ -15,12 +15,8 @@ A client-side mod for Minecraft 26.3 (Fabric). The mod is **client-only**: no se
 ## Project structure
 
 ```
-src/main/java/ru/obabok/qwenbridge/
-├── QwenBridge.java                  # main entrypoint (ModInitializer)
-└── mixin/MinecraftServerMixin.java  # template server-side mixin (empty for now)
-
 src/client/java/ru/obabok/qwenbridge/client/
-├── QwenBridgeClient.java             # client entrypoint: config, chat & world-join events, markers
+├── QwenBridgeClient.java             # client entrypoint: config, chat & world-join events, markers; queue of main-thread tasks (#queueChat)
 ├── ai/
 │   ├── AiResponder.java              # llama.cpp requests (HTTP) + SSE stream of answers into chat
 │   └── ReasoningOverlay.java          # reasoning buffer and overlay sender thread
@@ -31,29 +27,18 @@ src/client/java/ru/obabok/qwenbridge/client/
 │   └── QwenBridgeCommands.java         # /qwenbridge command tree + autocomplete
 ├── config/
 │   └── ModConfig.java                 # loading/saving config/qwenbridge.json and ai_models/ prompts
-├── screens/
-│   ├── HistoryScreen.java             # chat history screen (clear button)
-│   └── AiScreen.java                  # AI personality create/edit screen (mention + system prompt)
-└── mixin/MinecraftMixin.java          # template client-side mixin (empty for now)
+└── screens/
+    ├── HistoryScreen.java             # chat history screen (clear button)
+    └── AiScreen.java                  # AI personality create/edit screen (mention + system prompt)
 
 src/main/resources/
 ├── assets/qwenbridge/icon.png         # mod icon (fabric.mod.json references it via "icon")
-├── fabric.mod.json                    # mod metadata (id, dependencies, entrypoints)
-└── qwenbridge.mixins.json             # mixin config (server side)
-
-src/client/resources/
-└── qwenbridge.client.mixins.json     # mixin config (client side)
+└── fabric.mod.json                    # mod metadata: id, dependencies, entrypoints; environment is "client" — no server side, hence no mixins and no src/main/java
 ```
 
-### `QwenBridge.java` (main)
-
-- Constant `MOD_ID = "qwenbridge"`.
-- Shared logger `LOGGER` (also used by client code).
-- Utility `id(path)` — builds an `Identifier` with the mod namespace.
-- `onInitialize()` only logs "Hello Fabric world!" for now.
 ### `QwenBridgeClient.java` (client)
 
-Entry point of the client code (`ClientModInitializer.onInitializeClient()`): holds the config and history, creates the response components — `AiResponder` and `ReasoningOverlay`:
+Entry point of the client code (`ClientModInitializer.onInitializeClient()`): holds the config and history, creates the response components — `AiResponder` (constructor takes this class as its first argument so chat output can be queued on the main thread) and `ReasoningOverlay`. Also defines the constant `MOD_ID = "qwenbridge"` and the mod logger `LOGGER` (`LoggerFactory.getLogger(MOD_ID)`):
 
 1. Loads the config via `ModConfig.load()`.
 2. Sets the history limit: `history.setLimit(config.historySize)`. The public method `reload()` (the `/qwenbridge reload` command) does the same and additionally injects the new config into `AiResponder`/`ReasoningOverlay` via their `setConfig(...)`, so components don't stay on the old config.
@@ -63,7 +48,8 @@ Entry point of the client code (`ClientModInitializer.onInitializeClient()`): ho
    - `ClientReceiveMessageEvents.GAME` — server system messages (not player messages): added to history as-is; if the text contains a marker — `AiResponder.respond(text, marker)` is called too. Overlay messages (`isOverlay == true`) are skipped: they don't enter history and don't trigger an answer.
    - The method `matchedMarker(text)` returns the first marker found in the text **case-insensitively**: it checks `config.prefix + config.all` first (the "ask everyone" marker), then `config.prefix + one of config.mention`; the marker itself (`config.all` or a personality name) or `null` is returned. It determines which system prompt goes to the model and whether the poll of all personalities should run.
 5. Defers screen opening to the next tick: the method `openScreen(Screen)` puts a ready screen into the `pendingScreen` field, and the `ClientTickEvents.END_CLIENT_TICK` handler opens it via `client.setScreenAndShow(...)` — chat closes itself after executing a command and erases a screen opened directly from `executes()`.
-6. Registers the `/qwenbridge` command tree by calling `QwenBridgeCommands.register(this)` (see the section below).
+6. Queues main-thread tasks: the method `queueChat(Runnable)` adds a task to the `pendingChat` queue (`ConcurrentLinkedQueue`), and the same `END_CLIENT_TICK` handler drains it — background threads (the HTTP worker of `AiResponder`) write chat output through this queue instead of calling `sendSystemMessage()` directly, because a direct call from a background thread throws «Rendersystem called from wrong thread» during glyph bake (`RenderSystem.assertOnRenderThread`).
+7. Registers the `/qwenbridge` command tree by calling `QwenBridgeCommands.register(this)` (see the section below).
 
 The public accessors `getConfig()` and `getHistory()` provide the current config and history — used by the commands class and screens. The public constant `REPLY_MARK = "~"` is the prefix of the neural network answer in chat, "~&lt;маркер&gt; отвечает: "; both `trimReply()` (erasing the player name from history) and `AiResponder` (writing the prefix into answers) use it.
 
@@ -80,25 +66,27 @@ Registers the `/qwenbridge` command with branches `reload`, `history` (+ `clear`
 
 ### `ai/AiResponder.java`
 
-Builds requests to llama.cpp and streams answers into chat; holds references to the config (setter `setConfig()` — for `/qwenbridge reload`), history (`ChatHistory`) and the reasoning buffer (`ReasoningOverlay`).
+Builds requests to llama.cpp and streams answers into chat; holds references to the config (setter `setConfig()` — for `/qwenbridge reload`), history (`ChatHistory`) and the reasoning buffer (`ReasoningOverlay`). The constructor takes `QwenBridgeClient` as its first argument: all chat output goes through it via `client.queueChat(...)` so tasks run on the main game thread at `END_CLIENT_TICK` (see `queueChat()` above).
 
 1. `respond(text, marker)` builds a request and sends it through `java.net.http.HttpClient` in a separate thread (reading the stream blocks the thread):
    - if the marker equals `config.all` — the "ask everyone" algorithm runs (`respondAll()`, see below) in a separate thread;
    - otherwise the system prompt is read from disk on every answer via `ModConfig.readPrompt(marker)` (`ai_models/<mention>.md`): file edits reach requests without restarting the game; if the file is missing — no system message is included (a small protection);
    - request body: `messages` = system prompt (if any) + chat history as one message + the message itself; plus `model`, `max_tokens` (reply length limit), `temperature`, `stream: true`, and `chat_template_kwargs` from `thinkingKwargs()` — the thinking mode depends on `config.thinking`: "off" turns off both `enable_thinking` and `reasoning_effort` (the server complains about a conflict between `enable_thinking=false` and `reasoning_effort != "off"` — verified on the server), any other value (e.g. "low") enables thinking with that intensity;
    - header `Authorization: Bearer <config.apiKey>`;
-   - URL — `config.apiUrl` + `v1/chat/completions`; the method `endpoint()` normalizes a trailing slash in `apiUrl`, so the slash doesn't matter.
+   - URL — `config.apiUrl` + `v1/chat/completions`; the method `endpoint()` normalizes a trailing slash in `apiUrl`, so the slash doesn't matter;
+   - timeouts: `HttpClient` is built with `connectTimeout(CONNECT_TIMEOUT)` (**10 s**) for opening the TCP connection, and every request gets `.timeout(RESPONSE_TIMEOUT)` (**60 s**). Without them a dead host or a silent server would leave the worker thread hanging forever.
 2. Before sending a request, `configProblem()` validates the config: if `apiUrl` is empty or isn't an address of the form `http://…` (otherwise `HttpRequest.newBuilder()` throws "URI with undefined scheme" and kicks the player), or `model`/`apiKey` are missing — no request is sent, and the player gets a system message with the reason: "Запрос не отправлен — apiUrl не задан […]. Проверь config/qwenbridge/qwenbridge.json". All found problems are listed in one message.
-3. `sendResponse()` parses the server reply: on status **200** the body streams into chat via `streamReply()`, otherwise the server's error text (e.g. "model not found" or "invalid API key", truncated to 300 characters — `ERROR_LIMIT`) goes to the player instead of an answer. If the connection fails (`IOException`/`RuntimeException`), the reason is written both to the player ("Не удалось получить ответ от &lt;apiUrl&gt;") and into the log, not only to the log.
-4. All error messages are output by `sendError()` — **to this player only**: the text is cleaned by `ChatText.sanitize(config, text)` (markers are cut out so a system message doesn't loop chat handling), split into chunks of `CHAT_LIMIT` characters and sent via `player.sendSystemMessage(...)` — unlike `sendChat()`, other players never see the connection data.
+3. `sendResponse()` parses the server reply: on status **200** the body streams into chat via `streamReply()`, otherwise the server's error text (e.g. "model not found" or "invalid API key", truncated to 300 characters — `ERROR_LIMIT`) goes to the player instead of an answer. Failures are communicated **only through chat, never logged**: a `ConnectException` gets its own message from `connectProblem(apiUrl)` — «Не удалось соединиться с &lt;apiUrl&gt; — сервер llama.cpp выключен или адрес неверный» (the server is off or the address is wrong); other `IOException`/`RuntimeException` get the general «Не удалось получить ответ от &lt;apiUrl&gt;».
+4. All error messages are output by `sendError()` — **to this player only**: the task is queued with `client.queueChat(...)` (runs on the main game thread), the text is cleaned by `ChatText.sanitize(config, text)` (markers are cut out so a system message doesn't loop chat handling), split into chunks of `CHAT_LIMIT` characters and sent via `player.sendSystemMessage(...)` — unlike `sendChat()`, other players never see the connection data.
 5. `respondAll()` — the "ask everyone" algorithm: one request via `allBody(summary)` — the system prompt from `ai_models/summarize.md` (read via `ModConfig.readSummarize()`) plus one message per personality from `config.mention` (`name\nits prompt`; if the prompt file is missing — the personality is skipped). The trigger message text is not part of the request. In the "@all" request thinking is off (`enable_thinking: false`, `reasoning_effort: "off"`) — regardless of `config.thinking` the personalities don't think. Config validation and reply parsing are the same (`configProblem()` + `sendResponse()`).
 6. `streamReply()` reads an SSE stream (`data: {...}` lines) and collects `delta.content` fragments:
    - the request marker is passed to `streamReply()` and written at the very beginning of the answer — prefix "~&lt;маркер&gt; отвечает: " (for "@all" the marker is `config.all`) — so history shows it is a neural network answer;
    - as soon as 256 characters accumulate (`CHAT_LIMIT`) — they are sent to chat and stream reading continues;
    - when the stream finishes — the remainder shorter than `CHAT_LIMIT` characters is sent.
    Result: a long answer reaches chat entirely, split into messages of ~256 characters.
+   If the stream breaks mid-answer (`IOException` — e.g. llama.cpp died during generation), the player gets «Не удалось прочитать ответ от &lt;apiUrl&gt;» via `sendError()` instead of a log entry.
    In addition, `delta.reasoning_content` fragments (model reasoning) are immediately sent to `ReasoningOverlay.append(...)` — buffer and timing live inside it.
-7. `sendChat()` — if there is a network connection (`client.getConnection() != null`), sends text into chat via `getConnection().sendChat(...)` (called from a background thread; Netty writes are thread-safe). The packet `serverbound/minecraft:chat` holds at most `CHAT_LIMIT` characters per line (Utf8String), so long text is split into messages of `CHAT_LIMIT` characters — otherwise Netty throws EncoderException "String too big" and kicks the client. Before sending, the text is cleaned by `ChatText.sanitize(config, text)` (see below): control characters (CONTROL and FORMAT categories) are removed, all markers (`config.prefix` + `config.mention`) are cut out **case-insensitively** — otherwise an answer contains a marker (e.g. "@Qwen"), the chat event calls `respond()` again and you get an infinite loop ("answers itself").
+7. `sendChat()` — if there is a network connection (`client.getConnection() != null`), sends text into chat via `getConnection().sendChat(...)`, queued through `client.queueChat(...)` so it runs on the main game thread (see `queueChat()` above). The packet `serverbound/minecraft:chat` holds at most `CHAT_LIMIT` characters per line (Utf8String), so long text is split into messages of `CHAT_LIMIT` characters — otherwise Netty throws EncoderException "String too big" and kicks the client. Before sending, the text is cleaned by `ChatText.sanitize(config, text)` (see below): control characters (CONTROL and FORMAT categories) are removed, all markers (`config.prefix` + `config.mention`) are cut out **case-insensitively** — otherwise an answer contains a marker (e.g. "@Qwen"), the chat event calls `respond()` again and you get an infinite loop ("answers itself").
 
 ### `ai/ReasoningOverlay.java`
 

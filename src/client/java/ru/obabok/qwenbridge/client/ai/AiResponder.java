@@ -350,8 +350,8 @@ public class AiResponder {
 					sent += CHAT_LIMIT;
 				}
 			}
-		} catch (IOException e) {
-			QwenBridgeClient.LOGGER.warn("Не удалось прочитать ответ от {}", config.apiUrl, e);
+		} catch (IOException e) { // стрим оборвался посередине ответа — говорим игроку в чат, а не пишем в лог
+			sendError("Не удалось прочитать ответ от " + config.apiUrl);
 		}
 		// Отправляем остаток, не набравший CHAT_LIMIT символов.
 		while (sent < reply.length()) {
