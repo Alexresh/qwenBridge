@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 
 import com.google.gson.Gson;
@@ -35,12 +36,20 @@ public class AiResponder {
 	/** Сколько символов тела ошибки сервера показывать в чат. */
 	private static final int ERROR_LIMIT = 300;
 
+	/** Сколько ждать открытия TCP-соединения с сервером ({@code connectTimeout}). Хост может быть выключен или сеть отвалилась — без таймаута поток висел бы вечно. */
+	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
+
+	/** Сколько ждать получения ответа от сервера ({@code timeout} запроса). Без него — тот же «вечный» случай: сервер принял соединение, но молчит. */
+	private static final Duration RESPONSE_TIMEOUT = Duration.ofSeconds(60);
+
 	private static final Gson GSON = new Gson();
 
 	private ModConfig config;
 	private final ChatHistory history;
 	private final ReasoningOverlay overlay;
-	private final HttpClient http = HttpClient.newHttpClient();
+	private final HttpClient http = HttpClient.newBuilder()
+			.connectTimeout(CONNECT_TIMEOUT)
+			.build();
 
 	public AiResponder(ModConfig config, ChatHistory history, ReasoningOverlay overlay) {
 		this.config = config;
@@ -80,6 +89,7 @@ public class AiResponder {
 		String systemPrompt = ModConfig.readPrompt(marker);
 
 		HttpRequest request = HttpRequest.newBuilder(endpoint())
+				.timeout(RESPONSE_TIMEOUT)
 				.header("Authorization", "Bearer " + config.apiKey)
 				.header("Content-Type", "application/json")
 				.POST(HttpRequest.BodyPublishers.ofString(requestBody(text, systemPrompt, history.getMessages()), StandardCharsets.UTF_8))
@@ -173,6 +183,7 @@ public class AiResponder {
 
 		String summary = ModConfig.readSummarize();
 		HttpRequest request = HttpRequest.newBuilder(endpoint())
+				.timeout(RESPONSE_TIMEOUT)
 				.header("Authorization", "Bearer " + config.apiKey)
 				.header("Content-Type", "application/json")
 				.POST(HttpRequest.BodyPublishers.ofString(allBody(summary), StandardCharsets.UTF_8))
