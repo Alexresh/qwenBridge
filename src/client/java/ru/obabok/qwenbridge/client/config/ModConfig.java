@@ -3,7 +3,7 @@ package ru.obabok.qwenbridge.client.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
-import ru.obabok.qwenbridge.QwenBridge;
+import ru.obabok.qwenbridge.client.QwenBridgeClient;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -96,7 +96,7 @@ public class ModConfig {
 					config = parsed;
 				}
 			} catch (IOException | RuntimeException e) {
-				QwenBridge.LOGGER.warn("Не удалось прочитать {}, использую значения по умолчанию", file, e);
+				QwenBridgeClient.LOGGER.warn("Не удалось прочитать {}, использую значения по умолчанию", file, e);
 			}
 		} else {
 			config.save();
@@ -112,7 +112,7 @@ public class ModConfig {
 		try {
 			Files.createDirectories(dir);
 		} catch (IOException e) {
-			QwenBridge.LOGGER.warn("Не удалось создать {}", dir, e);
+			QwenBridgeClient.LOGGER.warn("Не удалось создать {}", dir, e);
 			return;
 		}
 		for (String mention : config.mention) {
@@ -121,7 +121,7 @@ public class ModConfig {
 				try {
 					Files.createFile(file);
 				} catch (IOException e) {
-					QwenBridge.LOGGER.warn("Не удалось создать {}", file, e);
+					QwenBridgeClient.LOGGER.warn("Не удалось создать {}", file, e);
 				}
 			}
 		}
@@ -147,7 +147,7 @@ public class ModConfig {
 		try {
 			return Files.readString(file);
 		} catch (IOException e) {
-			QwenBridge.LOGGER.warn("Не удалось прочитать {}", file, e);
+			QwenBridgeClient.LOGGER.warn("Не удалось прочитать {}", file, e);
 			return null;
 		}
 	}
@@ -158,7 +158,7 @@ public class ModConfig {
 			Files.createDirectories(file.getParent());
 			Files.writeString(file, GSON.toJson(this));
 		} catch (IOException e) {
-			QwenBridge.LOGGER.warn("Не удалось записать {}", file, e);
+			QwenBridgeClient.LOGGER.warn("Не удалось записать {}", file, e);
 		}
 	}
 }

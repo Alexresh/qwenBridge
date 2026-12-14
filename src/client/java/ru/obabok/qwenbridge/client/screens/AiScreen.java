@@ -12,7 +12,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import ru.obabok.qwenbridge.QwenBridge;
+import ru.obabok.qwenbridge.client.QwenBridgeClient;
 import ru.obabok.qwenbridge.client.config.ModConfig;
 
 /**
@@ -147,7 +147,7 @@ public class AiScreen extends Screen {
 				Files.deleteIfExists(ModConfig.promptFile(originalMention)); // переименование: старый файл уже не нужен
 			}
 		} catch (IOException e) {
-			QwenBridge.LOGGER.warn("Не удалось записать {}", promptFile, e);
+			QwenBridgeClient.LOGGER.warn("Не удалось записать {}", promptFile, e);
 			sendFeedback("Не удалось записать файл промпта");
 			return; // экран остаётся открытым — можно повторить
 		}

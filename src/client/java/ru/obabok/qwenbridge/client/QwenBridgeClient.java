@@ -5,6 +5,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.gui.screens.Screen;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import ru.obabok.qwenbridge.client.ai.AiResponder;
 import ru.obabok.qwenbridge.client.ai.ReasoningOverlay;
 import ru.obabok.qwenbridge.client.chat.ChatHistory;
@@ -17,6 +19,12 @@ import ru.obabok.qwenbridge.client.config.ModConfig;
  * и стриминг ответов — в {@link AiResponder}, размышления — в {@link ReasoningOverlay}.
  */
 public class QwenBridgeClient implements ClientModInitializer {
+
+	/** Идентификатор мода ({@code fabric.mod.json}); используется для логгера. */
+	public static final String MOD_ID = "qwenbridge";
+
+	/** Логгер мода: имя берётся из {@link #MOD_ID}, чтобы в логе было видно, кто писал запись. */
+	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
 	/**
 	 * Префикс ответа нейросети в чате: «~&lt;маркер&gt; отвечает: ». Модель видит в истории

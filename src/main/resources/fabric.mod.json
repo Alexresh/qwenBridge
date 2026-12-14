@@ -13,22 +13,12 @@
 	},
 	"license": "CC0-1.0",
 	"icon": "assets/qwenbridge/icon.png",
-	"environment": "*",
+	"environment": "client",
 	"entrypoints": {
-		"main": [
-			"ru.obabok.qwenbridge.QwenBridge"
-		],
 		"client": [
 			"ru.obabok.qwenbridge.client.QwenBridgeClient"
 		]
 	},
-	"mixins": [
-		"qwenbridge.mixins.json",
-		{
-			"config": "qwenbridge.client.mixins.json",
-			"environment": "client"
-		}
-	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
 		"minecraft": "~26.3",

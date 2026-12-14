@@ -17,7 +17,6 @@ import com.google.gson.JsonObject;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import ru.obabok.qwenbridge.QwenBridge;
 import ru.obabok.qwenbridge.client.QwenBridgeClient;
 import ru.obabok.qwenbridge.client.chat.ChatHistory;
 import ru.obabok.qwenbridge.client.chat.ChatText;
@@ -93,7 +92,7 @@ public class AiResponder {
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 			} catch (IOException | RuntimeException e) {
-				QwenBridge.LOGGER.warn("Не удалось получить ответ от {}", config.apiUrl, e);
+				QwenBridgeClient.LOGGER.warn("Не удалось получить ответ от {}", config.apiUrl, e);
 				sendError("Не удалось получить ответ от " + config.apiUrl);
 			}
 		}, "QwenBridge-HTTP");
@@ -186,7 +185,7 @@ public class AiResponder {
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 			} catch (IOException | RuntimeException e) {
-				QwenBridge.LOGGER.warn("Не удалось получить ответ от {}", config.apiUrl, e);
+				QwenBridgeClient.LOGGER.warn("Не удалось получить ответ от {}", config.apiUrl, e);
 				sendError("Не удалось получить ответ от " + config.apiUrl);
 			}
 		}, "QwenBridge-HTTP");
@@ -329,7 +328,7 @@ public class AiResponder {
 				}
 			}
 		} catch (IOException e) {
-			QwenBridge.LOGGER.warn("Не удалось прочитать ответ от {}", config.apiUrl, e);
+			QwenBridgeClient.LOGGER.warn("Не удалось прочитать ответ от {}", config.apiUrl, e);
 		}
 		// Отправляем остаток, не набравший CHAT_LIMIT символов.
 		while (sent < reply.length()) {
